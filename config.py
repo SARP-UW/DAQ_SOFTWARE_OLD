@@ -52,7 +52,7 @@ RTDS = {}
 # ---------------------------------------------------------------------------
 _DEFAULTS = {
     "adc": {
-        "datarate_code": 7,
+        "datarate_code": 13,
         "settle_discard": True,
     },
     "load_cells": {

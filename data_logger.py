@@ -21,7 +21,7 @@ class DataLogger:
         for name, params in getattr(config, "LOAD_CELLS", {}).items():
             if params.get("enabled"):
                 unit = params.get("unit", "N")
-                header.extend([f"{name}_SIG+", f"{name}_SIG-", f"{name}_Force({unit})"])
+                header.extend([f"{name}_Vdiff", f"{name}_Force({unit})"])
 
         for name, params in getattr(config, "PRESSURE_TRANSDUCERS", {}).items():
             if params.get("enabled"):

@@ -35,8 +35,8 @@ def main():
 
     socketio = get_socketio()
 
-    ADC1 = ADS124S08(id=1, spi_bus=0, spi_dev=0, gpiochip=GPIOCHIP, reset_pin=22, drdy_pin=27, start_pin=17, max_speed_hz=100_000)
-    ADC2 = ADS124S08(id=2, spi_bus=0, spi_dev=1, gpiochip=GPIOCHIP, reset_pin=25, drdy_pin=24, start_pin=26, max_speed_hz=100_000)
+    ADC1 = ADS124S08(id=1, spi_bus=0, spi_dev=0, gpiochip=GPIOCHIP, reset_pin=22, drdy_pin=27, start_pin=17, max_speed_hz=2_000_000)
+    ADC2 = ADS124S08(id=2, spi_bus=0, spi_dev=1, gpiochip=GPIOCHIP, reset_pin=25, drdy_pin=24, start_pin=26, max_speed_hz=2_000_000)
 
     sensor_labels, load_cells, pressure_transducers, rtds = sensors.initialize_sensors(ADC1, ADC2)
 
@@ -51,9 +51,9 @@ def main():
     print(f"  {_DIM}Log dir     : {save_dir}{_RST}\n")
 
     session_start_time = None
-    last_system_info_time = None
     last_status_time = None
-    system_info_interval = 2.5
+    last_gui_time = 0.0
+    gui_interval = 1 / 30  # live graph update rate; the CSV still logs every sample
     status_interval = 5.0
     sample_count = 0
     do_restart = False
@@ -85,7 +85,10 @@ def main():
 
             relative_time = (now - session_start_time).total_seconds()
 
-            socketio.emit("sensor_data", {"labels": sensor_labels, "time": relative_time, "values": sensor_values})
+            mono = time.monotonic()
+            if mono - last_gui_time >= gui_interval:
+                socketio.emit("sensor_data", {"labels": sensor_labels, "time": relative_time, "values": sensor_values})
+                last_gui_time = mono
 
             if last_status_time is None or (now - last_status_time).total_seconds() >= status_interval:
                 elapsed = relative_time
@@ -109,14 +112,6 @@ def main():
                 )
                 last_status_time = now
 
-            if last_system_info_time is None or (now - last_system_info_time).total_seconds() >= system_info_interval:
-                try:
-                    system_info = get_system_info()
-                    socketio.emit("system_info", system_info)
-                    last_system_info_time = now
-                except Exception as e:
-                    print(f"{_RED}System info error: {e}{_RST}")
-
     except KeyboardInterrupt:
         print(f"\n{_YELLOW}{_BOLD}■ Stopped by user{_RST}")
     finally:
@@ -131,12 +126,23 @@ def main():
     return "restart" if do_restart else None
 
 
+def _system_info_loop(socketio, interval=2.5):
+    """Runs in a background thread so the slow shell commands don't stall acquisition."""
+    while True:
+        try:
+            socketio.emit("system_info", get_system_info())
+        except Exception as e:
+            print(f"{_RED}System info error: {e}{_RST}")
+        time.sleep(interval)
+
+
 if __name__ == "__main__":
     from app import app
 
     socketio = get_socketio()
     server_thread = threading.Thread(target=lambda: socketio.run(app, host="0.0.0.0", port=5000, debug=False, use_reloader=False, allow_unsafe_werkzeug=True), daemon=True)
     server_thread.start()
+    threading.Thread(target=_system_info_loop, args=(socketio,), daemon=True).start()
 
     print(f"\n{_BOLD}{_BLUE}DAQ Software starting…{_RST}")
     print(f"  {_DIM}Web UI → http://0.0.0.0:5000{_RST}\n")

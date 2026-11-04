@@ -162,9 +162,10 @@ class ADS124S08:
             # (Value chosen to match common TI app note settings.)
             self.wreg(self.REG_REF, [0x39])
 
-        # Data rate (optional): if you know the code you want, write it here.
+        # Data rate (optional). Bit 4 (FILTER) = 1 keeps the low-latency filter (reset default);
+        # without it the sinc3 filter is selected, which settles slowly after every MUX change.
         if data_rate is not None:
-            self.wreg(self.REG_DATARATE, [data_rate])
+            self.wreg(self.REG_DATARATE, [0x10 | (data_rate & 0x0F)])
 
     # ----------------- RTD / IDAC helpers -----------------
     def _idac_current_code(self, current_ua: int) -> int:
@@ -191,9 +192,9 @@ class ADS124S08:
         same internal reference, then their ratio is used.  This avoids needing
         Rref on a hardware REFP/REFN pin.
         """
-        cur = self.rreg(self.REG_REF, 1)[0]
         if self._ref_reg_backup is None:
-            self._ref_reg_backup = cur
+            self._ref_reg_backup = self.rreg(self.REG_REF, 1)[0]
+        cur = self._ref_reg_backup
 
         # REFSEL bits [3:2] = 10 → internal 2.5 V reference
         cur = (cur & ~0x0C) | 0x08
@@ -266,10 +267,10 @@ class ADS124S08:
         self.wreg(self.REG_IDACMUX, [0xFF])
         self._idac_enabled = False
 
-        # Restore original REF register if we changed it
+        # Restore the original reference selection, but leave the internal reference
+        # powered on (REFCON = 01) so it doesn't need to re-settle on the next RTD read.
         if self._ref_reg_backup is not None:
-            self.wreg(self.REG_REF, [self._ref_reg_backup])
-            self._ref_reg_backup = None
+            self.wreg(self.REG_REF, [(self._ref_reg_backup & ~0x03) | 0x01])
 
     def set_inpmux_single(self, ainp):
         """AINp = ainp (0..11), AINn = AINCOM."""

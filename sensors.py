@@ -27,30 +27,20 @@ class Load_Cell:
         self.offset = float(offset)
 
     def read(self):
-        sig_plus = self.ADC.read_voltage_single(self.sig_plus_idx, settle_discard=config.ADC_SETTLE_DISCARD)
-        sig_minus = self.ADC.read_voltage_single(self.sig_minus_idx, settle_discard=config.ADC_SETTLE_DISCARD)
+        # One differential conversion (SIG+ vs SIG-) instead of two single-ended ones.
+        code = self.ADC.read_raw_diff(self.sig_plus_idx, self.sig_minus_idx, settle_discard=config.ADC_SETTLE_DISCARD)
+        v_diff = self.ADC.code_to_volts(code)
+        return v_diff, self._calculate_force(v_diff)
 
-        # Placeholder calculation - to be implemented later
-        return sig_plus, sig_minus, self._calculate_force(sig_plus, sig_minus)
-
-    def _calculate_force(self, sig_plus, sig_minus):
+    def _calculate_force(self, v_diff):
         """
-        Calculate force from differential voltage.
-        Placeholder implementation - to be completed later.
-
-        Args:
-            sig_plus (float): Positive signal voltage
-            sig_minus (float): Negative signal voltage
+        Calculate force from differential voltage (SIG+ - SIG-).
 
         Returns:
             float: Calculated force
         """
-
-        """
-        Calculate normalized force ratio.
-        """
-        # 1. Calculate differential voltage (e.g. 0.008 V)
-        v_diff = abs(sig_plus - sig_minus)
+        # 1. Differential voltage magnitude (e.g. 0.008 V)
+        v_diff = abs(v_diff)
 
         # 2. Avoid division by zero errors
         if self.excitation_voltage == 0 or self.sensitivity == 0:
@@ -318,8 +308,8 @@ def read_sensors(load_cells, pressure_transducers, rtds):
     sensor_values = []
     csv_columns = []
     for _, sensor in load_cells:
-        v_sig_plus, v_sig_minus, force = sensor.read()
-        csv_columns.extend([v_sig_plus, v_sig_minus, force])
+        v_diff, force = sensor.read()
+        csv_columns.extend([v_diff, force])
         sensor_values.append(force)
     for _, sensor in pressure_transducers:
         v_p_sig, pressure = sensor.read()
