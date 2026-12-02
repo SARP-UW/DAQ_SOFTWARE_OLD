@@ -620,6 +620,9 @@
             font-size: 11px;
             font-weight: 600;
         }
+        .section-tools { display: inline-flex; gap: 6px; margin-left: auto; }
+        .section-tool-btn { font-size: 12px; padding: 3px 10px; border-radius: 4px; background: #2a2f36; color: #e5e7eb; border: 1px solid #3f4650; cursor: pointer; }
+        .section-tool-btn:hover { background: #374151; }
         .no-displays-message {
             position: fixed;
             top: 50%;
@@ -896,7 +899,7 @@
             html += '<button type="button" id="adc_settle_discard_btn" class="settle-discard-toggle ' + (sdInitial ? 'enabled' : 'disabled') + '">Enabled</button></div>';
             html += '<p class="settings-explanation">When enabled, discard one conversion per channel read for more stable readings (slower). When disabled, use one conversion per read (faster, may have small step response).</p>';
             html += '</div>';
-            html += '<div class="modal-section"><h3>Load cells</h3>';
+            html += '<div class="modal-section"><div class="modal-section-header"><h3>Load cells</h3><div class="section-tools"><button type="button" class="section-tool-btn" data-prefix="lc" data-action="enable">Enable all</button><button type="button" class="section-tool-btn" data-prefix="lc" data-action="disable">Disable all</button><button type="button" class="section-tool-btn" data-prefix="lc" data-action="name">Auto-name</button></div></div>';
             for (const [name, cfg] of Object.entries(data.load_cells)) {
                 const displayName = (cfg.display_name != null && cfg.display_name !== undefined) ? String(cfg.display_name) : '';
                 const unit = (cfg.unit != null && cfg.unit !== undefined) ? String(cfg.unit) : 'lbf';
@@ -911,7 +914,7 @@
                     <label>Offset <input type="number" id="lc_${name}_offset" step="0.01" value="${Number(cfg.offset ?? 0)}"></label>
                 </div>`;
             }
-            html += '</div><div class="modal-section"><h3>Pressure transducers (5V)</h3>';
+            html += '</div><div class="modal-section"><div class="modal-section-header"><h3>Pressure transducers (5V)</h3><div class="section-tools"><button type="button" class="section-tool-btn" data-prefix="pt" data-action="enable">Enable all</button><button type="button" class="section-tool-btn" data-prefix="pt" data-action="disable">Disable all</button><button type="button" class="section-tool-btn" data-prefix="pt" data-action="name">Auto-name</button></div></div>';
             for (const [name, cfg] of Object.entries(data.pressure_transducers)) {
                 const displayName = (cfg.display_name != null && cfg.display_name !== undefined) ? String(cfg.display_name) : '';
                 const unit = (cfg.unit != null && cfg.unit !== undefined) ? String(cfg.unit) : 'Pa';
@@ -926,7 +929,7 @@
                     <label>Offset <input type="number" id="pt_${name}_offset" step="0.01" value="${Number(cfg.offset ?? 0)}"></label>
                 </div>`;
             }
-            html += '</div><div class="modal-section"><div class="modal-section-header"><h3>RTDs</h3><span class="rtd-warning">WARNING: DO NOT ACTIVATE RTD READINGS UNLESS THE SENSOR IS PLUGGED IN.</span></div>';
+            html += '</div><div class="modal-section"><div class="modal-section-header"><h3>RTDs</h3><span class="rtd-warning">WARNING: DO NOT ACTIVATE RTD READINGS UNLESS THE SENSOR IS PLUGGED IN.</span><div class="section-tools"><button type="button" class="section-tool-btn" data-prefix="rtd" data-action="disable">Disable all</button><button type="button" class="section-tool-btn" data-prefix="rtd" data-action="name">Auto-name</button></div></div>';
             for (const [name, cfg] of Object.entries(data.rtds)) {
                 const displayName = (cfg.display_name != null && cfg.display_name !== undefined) ? String(cfg.display_name) : '';
                 html += `<div class="settings-row">
@@ -1022,7 +1025,8 @@
                 const nominalStr = nominalHz >= 1 ? nominalHz.toFixed(1) : nominalHz.toFixed(2);
                 const modeText = settleOn ? ' (settle discard ON)' : '';
                 rateSummaryEl.textContent =
-                    `Approx. ADC rate: ${nominalStr} Hz, ≈ ${perChannelStr} Hz per enabled sensor (${enabledCount} total)` + modeText;
+                    `Approx. ADC rate: ${nominalStr} Hz, ≤ ${perChannelStr} Hz per enabled sensor (${enabledCount} total)` + modeText +
+                    (enabledCount > 1 ? ' — theoretical max; channel switching makes the real rate ~60% of this' : '');
             }
 
             if (slider && valueSpan) {
@@ -1044,6 +1048,27 @@
                     updateAdcRateSummary();
                 });
             }
+
+            // Section quick actions: Enable all / Disable all / Auto-name (fills empty labels only)
+            const AUTO_NAME_PREFIX = { lc: 'Load Cell', pt: 'Sensor', rtd: 'RTD' };
+            settingsFormContainer.querySelectorAll('.section-tool-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const prefix = btn.dataset.prefix;
+                    const action = btn.dataset.action;
+                    if (action === 'enable' || action === 'disable') {
+                        settingsFormContainer.querySelectorAll(`input[type="checkbox"][id^="${prefix}_"][id$="_enabled"]`).forEach((cb) => {
+                            cb.checked = action === 'enable';
+                        });
+                        updateAdcRateSummary();
+                    } else if (action === 'name') {
+                        let n = 0;
+                        settingsFormContainer.querySelectorAll(`input.display-name[id^="${prefix}_"]`).forEach((inp) => {
+                            n += 1;
+                            if (!inp.value.trim()) inp.value = `${AUTO_NAME_PREFIX[prefix]} ${n}`;
+                        });
+                    }
+                });
+            });
 
             // Recompute rate when any Enabled checkbox is toggled
             settingsFormContainer.querySelectorAll('input[type="checkbox"]').forEach((el) => {
@@ -1405,6 +1430,16 @@
                 });
             }
             
+            // Enabled sensors changed (e.g. a sensor was disabled in Settings and the
+            // backend restarted): tear down the old cards so stale values don't linger.
+            const labelsChanged = data.labels.length !== sensorLabels.length ||
+                data.labels.some((l, i) => l !== sensorLabels[i]);
+            if (labelsChanged && sensorLabels.length > 0) {
+                teardownGraphs();
+            }
+            setNoDisplaysVisible(data.labels.length === 0);
+            if (data.labels.length === 0) return;
+
             // Initialize on first data
             if (sensorLabels.length === 0) {
                 sensorLabels = data.labels;
@@ -1471,47 +1506,27 @@
                             console.error('Error appending to TimeSeries:', error, { label, value, timestamp });
                         }
                     
-                        // Track min/max for auto-scaling
-                        if (!sensorMinMax[label]) {
-                            sensorMinMax[label] = { min: value, max: value };
-                            // Set initial range
-                            const chart = sensorCharts[label];
-                            if (chart && chart.options) {
-                                const padding = Math.abs(value) * 0.1 || 1;
-                                chart.options.minValue = value - padding;
-                                chart.options.maxValue = value + padding;
-                            }
-                        } else {
-                            const oldMin = sensorMinMax[label].min;
-                            const oldMax = sensorMinMax[label].max;
-                            sensorMinMax[label].min = Math.min(sensorMinMax[label].min, value);
-                            sensorMinMax[label].max = Math.max(sensorMinMax[label].max, value);
-                            
-                            // Only update if value is outside current range or range changed significantly
-                            const padding = (sensorMinMax[label].max - sensorMinMax[label].min) * 0.1 || 1;
-                            const newMin = sensorMinMax[label].min - padding;
-                            const newMax = sensorMinMax[label].max + padding;
-                            
-                            const chart = sensorCharts[label];
-                            if (chart && chart.options) {
-                                const currentMin = chart.options.minValue || 0;
-                                const currentMax = chart.options.maxValue || 100;
-                                
-                                // Update if value is outside current range or range changed by more than 5%
-                                const rangeChange = Math.abs((newMax - newMin) - (currentMax - currentMin));
-                                const rangePercent = rangeChange / Math.max(Math.abs(currentMax - currentMin), 1) * 100;
-                                
-                                if (value < currentMin || value > currentMax || rangePercent > 5) {
-                                    chart.options.minValue = newMin;
-                                    chart.options.maxValue = newMax;
-                                }
-                            }
-                        }
                     }
                 });
             }
         });
         
+        // Remove all graph cards and chart state
+        function teardownGraphs() {
+            Object.values(sensorCharts).forEach((chart) => { try { chart.stop(); } catch (e) {} });
+            Object.values(sensorTimeSeries).forEach((ts) => {
+                if (ts.resetBoundsTimerId) clearInterval(ts.resetBoundsTimerId);
+            });
+            const graphsContainer = document.getElementById('graphs-container');
+            if (graphsContainer) graphsContainer.innerHTML = '';
+            sensorCharts = {};
+            sensorTimeSeries = {};
+            sensorMinMax = {};
+            sensorCurrentValues = {};
+            sensorColors = {};
+            sensorLabels = [];
+        }
+
         // Initialize graphs based on sensor labels
         function initializeGraphs() {
             const numSensors = sensorLabels.length;
@@ -1568,7 +1583,7 @@
                 graphsContainer.appendChild(container);
                 
                 // Create TimeSeries first
-                const timeSeries = new TimeSeries();
+                const timeSeries = new TimeSeries({ resetBounds: true, resetBoundsInterval: 1000 });
                 
                 // Create SmoothieChart - we'll update minValue/maxValue dynamically
                 const smoothieChart = new SmoothieChart({
@@ -1586,8 +1601,22 @@
                     responsive: true,
                     millisPerPixel: 10,
                     timestampFormatter: SmoothieChart.timeFormatter,
-                    minValue: 0,
-                    maxValue: 100
+                    interpolation: 'linear',
+                    // Autoscale to the data currently on screen (TimeSeries resetBounds
+                    // recomputes min/max every second), with padding and a minimum span
+                    // so a flat/noisy signal doesn't get magnified into "steps".
+                    yRangeFunction: (range) => {
+                        let min = range.min, max = range.max;
+                        if (!isFinite(min) || !isFinite(max)) return { min: 0, max: 1 };
+                        const minSpan = Math.max(1, Math.abs((max + min) / 2) * 0.02);
+                        if (max - min < minSpan) {
+                            const mid = (max + min) / 2;
+                            min = mid - minSpan / 2;
+                            max = mid + minSpan / 2;
+                        }
+                        const pad = (max - min) * 0.1;
+                        return { min: min - pad, max: max + pad };
+                    }
                 });
                 
                 // Assign color from COLOR_LIST (cycle through if more sensors than colors)
